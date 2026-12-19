@@ -5,82 +5,77 @@
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)]()
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-A local music player for Windows with a dark liquid-glass interface, reliable tag editing, synced lyrics, and a drag-and-drop library. Aurora Sounds keeps your music on your machine: add your own audio files, edit their metadata and artwork, and play them without an account or an internet connection.
+A local music player for Windows with a dark liquid-glass interface. Build your own library from local audio files, edit tags and cover art, follow synced lyrics, and control playback from the keyboard - no account or connection required.
 
-This release is the stable Windows build. It fixes the startup crash seen on systems with an older MSVC runtime, improves tag writing while a track is loaded, rebuilds the player UI, adds a full lyrics panel with saved options, and packages everything with a branded Inno Setup installer.
+This release fixes Windows startup on systems with an older MSVC runtime, makes tag editing reliable while a track is loaded, rebuilds the player UI, and adds a full lyrics panel with saved options.
 
-![Aurora Sounds](assets/images/app_main.png)
+![Aurora Sounds](assets/images/banner.png)
 
 ## Highlights in 1.1.1
 
-- **Windows startup fixed** - the release bundles the VC++ runtime that matches the plugin toolchain (`windows/runner/runtime/`), so the app opens correctly even when `System32` contains an older `MSVCP140.dll`. The installer ships the same runtime files.
-- **Branded installer** - `installer.iss` uses the app icon, a custom wizard side image, and a custom header image (`installer/wizard.bmp`, `installer/small.bmp`).
-- **Tag editing fixed** - the player releases the audio source before TagLib opens a file for writing, then restores playback position. Saving metadata while a track is loaded no longer fails with a locked-file error.
-- **Reliable file handling** - library paths use native Windows separators, tag writes are verified by reading the file back, and errors are shown inside the metadata editor.
-- **Redesigned player UI** - cleaner sidebar, clearer now-playing header, responsive controls, draggable progress seeking, proper empty states, and subtle aurora background lighting.
-- **Professional lyrics panel** - handles multi-timestamp LRC lines, `.lrc` sidecar files next to the audio file, click-to-seek, smooth auto-scroll, and inline options.
-- **Lyrics options** - auto-scroll, timestamps, text size, and alignment can be changed from the lyrics panel menu or Settings and are remembered between sessions.
-- **Improved metadata editor** - grouped tag sections, cover preview, file details, validation, `.lrc` import, and in-dialog error reporting.
-- **Keyboard shortcuts** - control playback, seeking, volume, lyrics, metadata editing, search, and file import from the keyboard.
+- **Windows startup fixed** - bundles the matching VC++ runtime with the app, so the window opens on systems that only have an older `MSVCP140.dll`.
+- **Tag editing fixed** - releases the audio file before TagLib writes and restores playback afterwards.
+- **Redesigned player UI** - cleaner sidebar, now-playing header, responsive controls, draggable seeking, and subtle aurora lighting.
+- **Lyrics panel** - embedded timed lyrics, `.lrc` sidecar files, click-to-seek, smooth auto-scroll, and inline options.
+- **Lyrics options** - auto-scroll, timestamps, text size, and alignment are saved between sessions.
+- **Metadata editor** - grouped fields, cover preview, file details, validation, `.lrc` import, and in-dialog error reporting.
+- **Keyboard shortcuts** - playback, seeking, volume, lyrics, metadata editing, search, and file import.
 
 ## Features
 
 ### Library
 
-- Add files with the file picker, drag and drop, or by dropping a folder. Folders are scanned recursively for supported audio files.
-- Tracks are restored on launch with their tags, artwork, and duration.
+- Add files with the file picker, drag and drop, or by dropping a folder. Folders are scanned recursively.
+- Restores tracks on launch with tags, artwork, and duration.
 - Search across title, artist, album, genre, and lyrics.
-- Sort by title, artist, album, genre, date added, or file size in ascending or descending order.
+- Sort by title, artist, album, genre, date added, or file size, ascending or descending.
 - Remove single tracks or clear the library. Audio files on disk are never deleted.
-- Duplicate paths are ignored regardless of separator style.
 
 ### Playback
 
-- Play, pause, stop, next, and previous with a queued playlist.
-- Shuffle and three repeat modes: off, all, and one.
-- In shuffle mode, next and previous always pick a different track.
-- Pressing previous restarts the current track when more than three seconds have elapsed.
+- Play, pause, next, and previous with a queued playlist.
+- Shuffle and repeat modes: off, all, and one.
+- Previous restarts the current track after three seconds of playback.
 - Seek by dragging the progress bar or clicking a timestamp in the lyrics panel.
-- Volume and mute are persisted. Playback stops cleanly at the end of the library when repeat is off.
-- The waveform and artwork glow react to playback and can be disabled or toned down.
+- Volume and mute are persisted.
+- Animated waveform and artwork glow can be disabled or toned down.
 
 ### Metadata and artwork
 
 - Read and write title, artist, album, album artist, genre, composer, year, track number, comment, language, country, quality, lyrics, and cover art.
-- Cover art can be replaced or removed. PNG and JPEG are detected automatically.
-- The editor shows format, bitrate, sample rate, channels, and duration for the file.
-- Field validation covers title, year, and track number.
-- Lyrics can be pasted directly or imported from an `.lrc` or `.txt` file.
-- Metadata is written with TagLib through `flutter_taglib`.
+- Replace or remove cover art. PNG and JPEG are detected automatically.
+- Shows format, bitrate, sample rate, channels, and duration.
+- Validates title, year, and track number.
+- Import lyrics from `.lrc` and `.txt` files.
 
 ### Lyrics
 
-- Timed lyrics are read from the embedded `LYRICS` tag when present.
-- If the embedded lyrics are not timed, Aurora looks for a `.lrc` file with the same base name in the audio file's folder.
-- Plain embedded lyrics are used as a fallback for tracks without timestamps.
-- LRC parsing supports multiple timestamps per line, `[mm:ss]`, `[mm:ss.xx]`, `[mm:ss.xxx]`, the `[offset:]` tag, metadata tags (`ti`, `ar`, `al`), and strips enhanced-LRC word tags.
-- Clicking a synced line seeks to that timestamp.
-- The active line is highlighted and the panel scrolls smoothly to keep it centered.
+- Reads timed lyrics from the embedded `LYRICS` tag.
+- Falls back to a `.lrc` file with the same base name in the audio file's folder.
+- Plain embedded lyrics are shown when no timestamps are available.
+- Supports multiple timestamps per line, `[mm:ss]`, `[mm:ss.xx]`, `[mm:ss.xxx]`, `[offset:]`, metadata tags, and enhanced-LRC word tags.
+- Click a synced line to seek to that time.
+- Active line is highlighted and kept in view by smooth auto-scroll.
 
 ### Settings
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| Auto-play on startup | `true` | Start the first track when the library finishes loading |
+| Auto-play on startup | `true` | Start the first track when the library loads |
 | Waveform | `true` | Show the animated waveform while playing |
 | Visual effects | `true` | Artwork glow and shadow effects |
-| Effect intensity | `100%` | Strength of the glow and waveform effects (`20%` to `200%`) |
+| Effect intensity | `100%` | Glow and waveform strength (`20%` to `200%`) |
 | Show lyrics panel | `true` | Display lyrics below the artwork |
 | Lyrics auto-scroll | `true` | Keep the active lyric line in view |
 | Lyrics timestamps | `true` | Show the time next to each synced line |
 | Lyrics alignment | `Center` | Left or center aligned lyric lines |
 | Lyrics text size | `15` | Base font size for lyrics (`13` to `19`) |
 
-All settings are stored per user with `shared_preferences`.
+Settings are stored per user with `shared_preferences`.
 
 ### Updates
 
-Aurora Sounds checks the latest GitHub release three seconds after launch and on demand from the sidebar or Settings. When a newer version is available, the sidebar shows a download action that opens the release page. Update checks fail silently when offline.
+Aurora Sounds checks the latest GitHub release three seconds after launch and on demand from the sidebar. When a newer version is available, the sidebar shows a download action that opens the release page.
 
 ## Screenshots
 
@@ -123,22 +118,17 @@ Shortcuts are ignored while a text field has focus.
 | AIFF | Yes | Yes | Depends on tag support |
 | WMA | Yes | Yes | Depends on tag support |
 
-Playback is handled by `audioplayers`. Formats that TagLib recognises can usually be read and tagged; formats with limited tag containers may reject some fields and show a warning instead of failing the whole save.
+Playback is handled by `audioplayers`. Formats with limited tag containers may reject some fields and show a warning instead of failing the whole save.
 
 ## Installation
 
-### Installer
-
-Download `AuroraSounds-Setup-1.1.1.exe` from [Releases](https://github.com/Alireza-Jahanbakhshi/aurora-sounds/releases) and run it. The installer is built with Inno Setup from `installer.iss`, includes the app icon and wizard artwork, installs for the current user by default, and can optionally create a desktop shortcut.
-
-### Build from source
+Download the latest release from [Releases](https://github.com/Alireza-Jahanbakhshi/aurora-sounds/releases) and run the Windows setup.
 
 Requirements:
 
 - Windows 10 or 11 (64-bit)
-- Flutter 3.38 or newer with the Windows desktop toolchain
-- Visual Studio 2022 with the **Desktop development with C++** workload
-- Inno Setup 6 (only needed to build the installer)
+
+### Build from source
 
 ```bash
 git clone https://github.com/Alireza-Jahanbakhshi/aurora-sounds.git
@@ -152,14 +142,6 @@ Build a release:
 ```bash
 flutter build windows --release
 ```
-
-Build the installer:
-
-```bash
-"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
-```
-
-The installer is written to `dist\AuroraSounds-Setup-1.1.1.exe`.
 
 ## Project structure
 
@@ -188,45 +170,56 @@ aurora-sounds/
 |       |-- toast.dart                # In-app notifications
 |       |-- waveform.dart             # Animated waveform
 |-- test/
-|   |-- lyrics_test.dart              # LRC parser and version comparison tests
-|   |-- ui_layout_test.dart           # Dialog layout tests
-|-- installer/
-|   |-- wizard.bmp                    # Inno Setup wizard side image
-|   |-- small.bmp                     # Inno Setup header image
-|-- windows/
-|   |-- runner/runtime/               # Bundled Microsoft VC++ runtime DLLs
-|   |-- ...                           # Windows runner resources and CMake files
-|-- assets/images/                    # README screenshots
-|-- installer.iss                     # Inno Setup installer script
+|-- assets/images/                    # README images
+|-- windows/                          # Windows runner and CMake files
 |-- pubspec.yaml
 ```
 
-## Development notes
+## Development
 
-- Run `flutter analyze` and `flutter test` before a release.
-- Version numbers live in `pubspec.yaml`, `lib/app/app_info.dart`, `windows/runner/Runner.rc`, and `installer.iss`.
-- Release builds copy the VC++ runtime from `windows/runner/runtime/` next to the executable. The runtime matches the MSVC toolset used for the plugin DLLs, so the app still starts on systems that only have an older `MSVCP140.dll` installed.
-- The tag writer releases the playback source before opening a file with TagLib and restores playback afterwards. Keep this flow if you change how tracks are played.
-- Lyrics settings are stored under the `aurora_lyrics_*` preference keys.
+```bash
+flutter pub get
+flutter analyze
+flutter test
+flutter run -d windows
+```
+
+- Version numbers are defined in `pubspec.yaml`, `lib/app/app_info.dart`, and `windows/runner/Runner.rc`.
+- Release builds bundle the VC++ runtime from `windows/runner/runtime/` next to the executable.
+- The tag writer releases the playback source before opening a file with TagLib and restores playback afterwards.
+- Lyrics settings use the `aurora_lyrics_*` preference keys.
 
 ## Credits
 
-- Created and maintained by [Alireza Jahanbakhshi](https://github.com/Alireza-Jahanbakhshi).
 - Contributions by [Marzieh Afzali](https://github.com/Mrzie-Afzali).
-- Audio metadata powered by TagLib through [flutter_taglib](https://pub.dev/packages/flutter_taglib).
+- Metadata powered by TagLib through [flutter_taglib](https://pub.dev/packages/flutter_taglib).
 - Playback by [audioplayers](https://pub.dev/packages/audioplayers).
 
 ## Support
 
-Aurora Sounds is free and open source. Donations are optional.
+Donations are optional and do not unlock any features.
 
 | Network | Address |
 | --- | --- |
-| TRX (TRON) | `TYJEV6ttaMqphxZH36CpMCoGn887RMB43r` |
-| USDT (TRC-20) | `TYJEV6ttaMqphxZH36CpMCoGn887RMB43r` |
-| BTC | `bc1qny7h6t65mpk8qxrhgpen5p08czjhjxcqujcjkg` |
+| TRX (TRON) | [`TYJEV6ttaMqphxZH36CpMCoGn887RMB43r`](https://tronscan.org/#/address/TYJEV6ttaMqphxZH36CpMCoGn887RMB43r) |
+| USDT (TRC-20) | [`TYJEV6ttaMqphxZH36CpMCoGn887RMB43r`](https://tronscan.org/#/address/TYJEV6ttaMqphxZH36CpMCoGn887RMB43r) |
+| BTC | [`bc1qny7h6t65mpk8qxrhgpen5p08czjhjxcqujcjkg`](https://blockchair.com/bitcoin/address/bc1qny7h6t65mpk8qxrhgpen5p08czjhjxcqujcjkg) |
 
-Always verify the coin, network, and full address before sending. Cryptocurrency transfers are generally irreversible.
+Copy an address:
+
+TRX / USDT (TRC-20)
+
+```text
+TYJEV6ttaMqphxZH36CpMCoGn887RMB43r
+```
+
+BTC
+
+```text
+bc1qny7h6t65mpk8qxrhgpen5p08czjhjxcqujcjkg
+```
+
+Always verify the coin, network, and full address before sending.
 
 ## Contributing
 
