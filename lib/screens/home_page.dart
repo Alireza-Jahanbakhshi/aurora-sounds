@@ -5,12 +5,14 @@ import 'dart:math';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app/app_info.dart';
+import '../app/shortcuts.dart';
 import '../app/theme.dart';
 import '../models/app_settings.dart';
 import '../models/audio_track.dart';
@@ -39,7 +41,7 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
+class _HomePageState extends State<HomePage> {
   final AudioPlayer _player = AudioPlayer();
   final List<AudioTrack> _playlist = [];
   List<AudioTrack> _visible = [];
@@ -47,7 +49,6 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   AudioTrack? _current;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
-  double? _dragMs;
   bool _playing = false;
   bool _loading = false;
   bool _draggingFiles = false;
@@ -55,7 +56,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   AppSettings _settings = const AppSettings();
   Lyrics _lyrics = Lyrics.empty;
-  int _currentLyricLine = -1;
+
+  final ValueNotifier<Duration> _positionNotifier =
+      ValueNotifier<Duration>(Duration.zero);
+  final ValueNotifier<int> _lyricIndexNotifier = ValueNotifier<int>(-1);
 
   String _query = '';
 
@@ -65,9 +69,6 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   _PendingPlayback? _pendingPlayback;
 
-  late final AnimationController _glow;
-  late final Animation<double> _glowValue;
-
   StreamSubscription<Duration>? _positionSub;
   StreamSubscription<Duration>? _durationSub;
   StreamSubscription<void>? _completeSub;
@@ -75,48 +76,49 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   final ScrollController _listScroll = ScrollController();
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
+  final GlobalKey _searchFieldKey = GlobalKey();
 
   @override
   void initState() {
     super.initState();
 
-    _glow = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 4),
-    )..repeat(reverse: true);
-    _glowValue = Tween<double>(begin: 0.35, end: 0.85).animate(
-      CurvedAnimation(parent: _glow, curve: Curves.easeInOut),
-    );
-
     _player.setReleaseMode(ReleaseMode.stop);
+    // The default frame-based updater rebuilds at display rate. Polling at a
+    // fixed interval is much lighter while still keeping lyrics responsive.
+    _player.positionUpdater = TimerPositionUpdater(
+      getPosition: _player.getCurrentPosition,
+      interval: const Duration(milliseconds: 80),
+    );
 
     _positionSub = _player.onPositionChanged.listen((position) {
       if (!mounted) return;
+      _position = position;
+      _positionNotifier.value = position;
       final lineIndex = _lyrics.indexAt(position);
-      setState(() {
-        _position = position;
-        if (lineIndex != _currentLyricLine) {
-          _currentLyricLine = lineIndex;
-        }
-      });
+      if (lineIndex != _lyricIndexNotifier.value) {
+        _lyricIndexNotifier.value = lineIndex;
+      }
     });
     _durationSub = _player.onDurationChanged.listen((duration) {
-      if (mounted && duration > Duration.zero) {
+      if (mounted && duration > Duration.zero && duration != _duration) {
         setState(() => _duration = duration);
       }
     });
     _completeSub = _player.onPlayerComplete.listen((_) => _onTrackComplete());
 
+    HardwareKeyboard.instance.addHandler(_handleKeyEvent);
     WidgetsBinding.instance.addPostFrameCallback((_) => _bootstrap());
   }
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
     _positionSub?.cancel();
     _durationSub?.cancel();
     _completeSub?.cancel();
     _player.dispose();
-    _glow.dispose();
+    _positionNotifier.dispose();
+    _lyricIndexNotifier.dispose();
     _listScroll.dispose();
     _searchController.dispose();
     _searchFocus.dispose();
@@ -182,25 +184,32 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
       if (mounted) setState(() => _loading = true);
 
+      final newTracks = <AudioTrack>[];
       for (final raw in saved) {
         final path = MetadataService.nativePath(raw);
+        final lower = path.toLowerCase();
         final file = File(path);
         if (!await file.exists()) continue;
-        final duplicate = _playlist.any(
-          (track) => track.path.toLowerCase() == path.toLowerCase(),
-        );
-        if (duplicate) continue;
+        if (_playlist.any((track) => track.path.toLowerCase() == lower)) {
+          continue;
+        }
+        if (newTracks.any((track) => track.path.toLowerCase() == lower)) {
+          continue;
+        }
 
         final stat = await file.stat();
-        final track = AudioTrack(
-          path: path,
-          name: path.split(Platform.pathSeparator).last,
-          size: stat.size,
-          dateAdded: DateTime.now(),
+        newTracks.add(
+          AudioTrack(
+            path: path,
+            name: path.split(Platform.pathSeparator).last,
+            size: stat.size,
+            dateAdded: DateTime.now(),
+          ),
         );
-        await MetadataService.read(track);
-        _playlist.add(track);
       }
+
+      await MetadataService.readBatch(newTracks);
+      _playlist.addAll(newTracks);
 
       if (!mounted) return;
       _applyFilterAndSort();
@@ -282,28 +291,34 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     }
 
     if (mounted) setState(() => _loading = true);
-    var added = 0;
 
     try {
+      final newTracks = <AudioTrack>[];
       for (final path in files) {
-        final duplicate = _playlist.any(
-          (track) => track.path.toLowerCase() == path.toLowerCase(),
-        );
-        if (duplicate) continue;
+        final lower = path.toLowerCase();
+        if (_playlist.any((track) => track.path.toLowerCase() == lower)) {
+          continue;
+        }
+        if (newTracks.any((track) => track.path.toLowerCase() == lower)) {
+          continue;
+        }
 
         final file = File(path);
         if (!await file.exists()) continue;
         final stat = await file.stat();
-        final track = AudioTrack(
-          path: path,
-          name: path.split(Platform.pathSeparator).last,
-          size: stat.size,
-          dateAdded: DateTime.now(),
+        newTracks.add(
+          AudioTrack(
+            path: path,
+            name: path.split(Platform.pathSeparator).last,
+            size: stat.size,
+            dateAdded: DateTime.now(),
+          ),
         );
-        await MetadataService.read(track);
-        _playlist.add(track);
-        added++;
       }
+
+      await MetadataService.readBatch(newTracks);
+      _playlist.addAll(newTracks);
+      final added = newTracks.length;
 
       if (!mounted) return;
       if (added == 0) {
@@ -396,19 +411,26 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     }
     if (!mounted) return;
 
+    if (wasCurrent) {
+      _resetPosition(Duration.zero);
+      _lyricIndexNotifier.value = -1;
+    }
     setState(() {
       _playlist.remove(track);
       if (wasCurrent) {
         _current = null;
         _playing = false;
-        _position = Duration.zero;
         _duration = Duration.zero;
         _lyrics = Lyrics.empty;
-        _currentLyricLine = -1;
       }
     });
     _applyFilterAndSort();
     await _savePlaylist();
+  }
+
+  void _resetPosition(Duration value) {
+    _position = value;
+    _positionNotifier.value = value;
   }
 
   Future<void> _clearPlaylist() async {
@@ -456,15 +478,15 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       await _player.release();
     } catch (_) {}
     if (!mounted) return;
+    _resetPosition(Duration.zero);
+    _lyricIndexNotifier.value = -1;
     setState(() {
       _playlist.clear();
       _visible = [];
       _current = null;
       _playing = false;
-      _position = Duration.zero;
       _duration = Duration.zero;
       _lyrics = Lyrics.empty;
-      _currentLyricLine = -1;
     });
     await _savePlaylist();
   }
@@ -485,20 +507,24 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     if (!mounted) return;
 
     _switchingTrack = true;
-    setState(() {
-      _current = track;
-      _loading = true;
-      _playing = false;
-      _position = Duration.zero;
-      _duration = track.duration;
-      _dragMs = null;
-      _lyrics = Lyrics.empty;
-      _currentLyricLine = -1;
-    });
-
-    await _loadLyrics(track);
-
     try {
+      if (!track.detailsLoaded) {
+        await MetadataService.read(track);
+      }
+      if (!mounted) return;
+
+      _resetPosition(Duration.zero);
+      _lyricIndexNotifier.value = -1;
+      setState(() {
+        _current = track;
+        _loading = true;
+        _playing = false;
+        _duration = track.duration;
+        _lyrics = Lyrics.empty;
+      });
+
+      await _loadLyrics(track);
+
       await _player.stop();
       await _player.release();
       await _player.play(DeviceFileSource(track.path));
@@ -588,12 +614,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           target = 0;
         } else {
           _player.stop();
-          if (mounted) {
-            setState(() {
-              _playing = false;
-              _position = _duration;
-            });
-          }
+          _resetPosition(_duration);
+          _lyricIndexNotifier.value = _lyrics.indexAt(_duration);
+          if (mounted) setState(() => _playing = false);
           return;
         }
       }
@@ -634,10 +657,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       await _player.seek(target);
     } catch (_) {}
     if (!mounted) return;
-    setState(() {
-      _position = target;
-      _currentLyricLine = _lyrics.indexAt(target);
-    });
+    _resetPosition(target);
+    _lyricIndexNotifier.value = _lyrics.indexAt(target);
   }
 
   void _toggleMute() {
@@ -682,15 +703,19 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   Future<void> _loadLyrics(AudioTrack track) async {
     final lyrics = await LyricsService.load(track);
     if (!mounted || !identical(_current, track)) return;
-    setState(() {
-      _lyrics = lyrics;
-      _currentLyricLine = lyrics.indexAt(_position);
-    });
+    setState(() => _lyrics = lyrics);
+    _lyricIndexNotifier.value = lyrics.indexAt(_position);
   }
 
   // Metadata editing
 
   Future<void> _editTrack(AudioTrack track) async {
+    if (!track.detailsLoaded) {
+      await MetadataService.read(track);
+      if (!mounted) return;
+      setState(() {});
+    }
+
     final result = await showDialog<MetadataSaveResult>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.72),
@@ -752,11 +777,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       await _player.seek(pending.position);
       if (!pending.playing) await _player.pause();
       if (mounted) {
-        setState(() {
-          _playing = pending.playing;
-          _position = pending.position;
-          _currentLyricLine = _lyrics.indexAt(pending.position);
-        });
+        _resetPosition(pending.position);
+        _lyricIndexNotifier.value = _lyrics.indexAt(pending.position);
+        setState(() => _playing = pending.playing);
       }
     } catch (_) {
       if (mounted) setState(() => _playing = false);
@@ -875,15 +898,78 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   bool get _isTyping {
     final focus = FocusManager.instance.primaryFocus;
-    if (focus == null) return false;
-    return focus.context?.findAncestorStateOfType<EditableTextState>() != null;
+    final context = focus?.context;
+    if (context == null) return false;
+    return context.widget is EditableText ||
+        context.findAncestorStateOfType<EditableTextState>() != null;
   }
 
-  VoidCallback _shortcut(VoidCallback action) {
-    return () {
-      if (_isTyping) return;
-      action();
-    };
+  void _handlePointerDown(PointerDownEvent event) {
+    if (!_searchFocus.hasFocus) return;
+    final box =
+        _searchFieldKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    final local = box.globalToLocal(event.position);
+    if (!(Offset.zero & box.size).contains(local)) {
+      _searchFocus.unfocus();
+    }
+  }
+
+  bool _handleKeyEvent(KeyEvent event) {
+    if (!mounted) return false;
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return false;
+
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape && _searchFocus.hasFocus) {
+      _searchFocus.unfocus();
+      return false;
+    }
+
+    final keyboard = HardwareKeyboard.instance;
+    final route = ModalRoute.of(context);
+    final action = resolvePlayerShortcut(
+      key: key,
+      isRepeat: event is KeyRepeatEvent,
+      control: keyboard.isControlPressed,
+      alt: keyboard.isAltPressed,
+      meta: keyboard.isMetaPressed,
+      typing: _isTyping,
+      routeIsCurrent: route?.isCurrent ?? true,
+    );
+    if (action == null) return false;
+
+    switch (action) {
+      case PlayerShortcut.togglePlay:
+        unawaited(_togglePlay());
+      case PlayerShortcut.seekBackward:
+        unawaited(_seek(_position - const Duration(seconds: 5)));
+      case PlayerShortcut.seekForward:
+        unawaited(_seek(_position + const Duration(seconds: 5)));
+      case PlayerShortcut.previous:
+        _previous();
+      case PlayerShortcut.next:
+        _playNext();
+      case PlayerShortcut.volumeUp:
+        _changeVolume(_settings.volume + 0.05);
+      case PlayerShortcut.volumeDown:
+        _changeVolume(_settings.volume - 0.05);
+      case PlayerShortcut.toggleMute:
+        _toggleMute();
+      case PlayerShortcut.toggleShuffle:
+        _toggleShuffle();
+      case PlayerShortcut.cycleRepeat:
+        _cycleRepeat();
+      case PlayerShortcut.toggleLyrics:
+        _toggleLyrics();
+      case PlayerShortcut.editTrack:
+        final current = _current;
+        if (current != null) unawaited(_editTrack(current));
+      case PlayerShortcut.addFiles:
+        unawaited(_pickAudioFiles());
+      case PlayerShortcut.focusSearch:
+        _focusSearch();
+    }
+    return true;
   }
 
   // Layout
@@ -902,87 +988,48 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           if (mounted) setState(() => _draggingFiles = false);
           await _handleDrop(details);
         },
-        child: Focus(
-          autofocus: true,
-          child: CallbackShortcuts(
-            bindings: <ShortcutActivator, VoidCallback>{
-              const SingleActivator(LogicalKeyboardKey.space):
-                  _shortcut(_togglePlay),
-              const SingleActivator(LogicalKeyboardKey.arrowLeft):
-                  _shortcut(() => _seek(
-                        _position - const Duration(seconds: 5),
-                      )),
-              const SingleActivator(LogicalKeyboardKey.arrowRight):
-                  _shortcut(() => _seek(
-                        _position + const Duration(seconds: 5),
-                      )),
-              const SingleActivator(LogicalKeyboardKey.arrowLeft, control: true):
-                  _shortcut(_previous),
-              const SingleActivator(LogicalKeyboardKey.arrowRight, control: true):
-                  _shortcut(() => _playNext()),
-              const SingleActivator(LogicalKeyboardKey.arrowUp): _shortcut(
-                () => _changeVolume(_settings.volume + 0.05),
-              ),
-              const SingleActivator(LogicalKeyboardKey.arrowDown): _shortcut(
-                () => _changeVolume(_settings.volume - 0.05),
-              ),
-              const SingleActivator(LogicalKeyboardKey.keyM):
-                  _shortcut(_toggleMute),
-              const SingleActivator(LogicalKeyboardKey.keyS):
-                  _shortcut(_toggleShuffle),
-              const SingleActivator(LogicalKeyboardKey.keyR):
-                  _shortcut(_cycleRepeat),
-              const SingleActivator(LogicalKeyboardKey.keyL):
-                  _shortcut(_toggleLyrics),
-              const SingleActivator(LogicalKeyboardKey.keyE): _shortcut(() {
-                final current = _current;
-                if (current != null) _editTrack(current);
-              }),
-              const SingleActivator(LogicalKeyboardKey.keyO, control: true):
-                  _pickAudioFiles,
-              const SingleActivator(LogicalKeyboardKey.keyF, control: true):
-                  _focusSearch,
-            },
-            child: Container(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Color(0xFF06070D),
-                    Color(0xFF0D0F1D),
-                    Color(0xFF151830),
-                  ],
-                ),
-              ),
-              child: Stack(
-                children: [
-                  const _AuroraBackdrop(),
-                  SafeArea(
-                    child: Row(
-                      children: [
-                        _buildSidebar(),
-                        Expanded(
-                          child: Stack(
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.all(12),
-                                child: _buildPlayerArea(),
-                              ),
-                              if (_draggingFiles)
-                                Positioned.fill(
-                                  child: IgnorePointer(
-                                    child: _buildDropOverlay(),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+        child: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: _handlePointerDown,
+          child: Container(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color(0xFF06070D),
+                  Color(0xFF0D0F1D),
+                  Color(0xFF151830),
                 ],
               ),
+            ),
+            child: Stack(
+              children: [
+                const _AuroraBackdrop(),
+                SafeArea(
+                  child: Row(
+                    children: [
+                      _buildSidebar(),
+                      Expanded(
+                        child: Stack(
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: _buildPlayerArea(),
+                            ),
+                            if (_draggingFiles)
+                              Positioned.fill(
+                                child: IgnorePointer(
+                                  child: _buildDropOverlay(),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -1100,6 +1147,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
       child: TextField(
+        key: _searchFieldKey,
         controller: _searchController,
         focusNode: _searchFocus,
         onChanged: (value) {
@@ -1536,27 +1584,33 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                       ),
                       if (_settings.showLyrics) ...[
                         const SizedBox(height: 16),
-                        LyricsPanel(
-                          lyrics: _lyrics,
-                          currentIndex: _currentLyricLine,
-                          fontSize: _settings.lyricsFontSize,
-                          showTimestamps: _settings.lyricsShowTimestamps,
-                          autoScroll: _settings.lyricsAutoScroll,
-                          centered: _settings.lyricsCentered,
-                          onSeek: _seek,
-                          onEdit: () => _editTrack(track),
-                          onAutoScrollChanged: (value) => _updateSettings(
-                            _settings.copyWith(lyricsAutoScroll: value),
-                          ),
-                          onShowTimestampsChanged: (value) => _updateSettings(
-                            _settings.copyWith(lyricsShowTimestamps: value),
-                          ),
-                          onFontSizeChanged: (value) => _updateSettings(
-                            _settings.copyWith(lyricsFontSize: value),
-                          ),
-                          onCenteredChanged: (value) => _updateSettings(
-                            _settings.copyWith(lyricsCentered: value),
-                          ),
+                        ValueListenableBuilder<int>(
+                          valueListenable: _lyricIndexNotifier,
+                          builder: (context, currentLyricIndex, _) {
+                            return LyricsPanel(
+                              lyrics: _lyrics,
+                              currentIndex: currentLyricIndex,
+                              fontSize: _settings.lyricsFontSize,
+                              showTimestamps: _settings.lyricsShowTimestamps,
+                              autoScroll: _settings.lyricsAutoScroll,
+                              centered: _settings.lyricsCentered,
+                              onSeek: _seek,
+                              onEdit: () => _editTrack(track),
+                              onAutoScrollChanged: (value) => _updateSettings(
+                                _settings.copyWith(lyricsAutoScroll: value),
+                              ),
+                              onShowTimestampsChanged: (value) =>
+                                  _updateSettings(
+                                _settings.copyWith(lyricsShowTimestamps: value),
+                              ),
+                              onFontSizeChanged: (value) => _updateSettings(
+                                _settings.copyWith(lyricsFontSize: value),
+                              ),
+                              onCenteredChanged: (value) => _updateSettings(
+                                _settings.copyWith(lyricsCentered: value),
+                              ),
+                            );
+                          },
                         ),
                       ],
                       const SizedBox(height: 14),
@@ -1570,7 +1624,11 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                         placeholder: track.title,
                       ),
                       const SizedBox(height: 8),
-                      _buildProgressBar(),
+                      _ProgressBar(
+                        positionListenable: _positionNotifier,
+                        duration: _duration,
+                        onSeek: _seek,
+                      ),
                       const SizedBox(height: 10),
                       _buildControls(track),
                     ] else ...[
@@ -1683,62 +1741,55 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   Widget _buildArtwork(AudioTrack? track) {
     final (colorA, colorB) = _trackColors(track);
     const size = 232.0;
+    final effects = _settings.showVisualEffects && _playing;
 
-    return AnimatedBuilder(
-      animation: _glowValue,
-      builder: (context, _) {
-        final glow = _glowValue.value;
-        final effects = _settings.showVisualEffects;
-
-        return Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(26),
-            gradient: LinearGradient(
-              colors: [colorA, colorB],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-            boxShadow: effects && _playing
-                ? [
-                    BoxShadow(
-                      color: colorA.withValues(alpha: glow * 0.45),
-                      blurRadius: 44 * _settings.visualIntensity,
-                      spreadRadius: 2,
-                    ),
-                    BoxShadow(
-                      color: colorB.withValues(alpha: glow * 0.2),
-                      blurRadius: 26,
-                    ),
-                  ]
-                : const [
-                    BoxShadow(
-                      color: Color(0x44000000),
-                      blurRadius: 26,
-                      offset: Offset(0, 14),
-                    ),
-                  ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(25),
-            child: track?.albumArt != null
-                ? Image.memory(
-                    track!.albumArt!,
-                    fit: BoxFit.cover,
-                    gaplessPlayback: true,
-                  )
-                : Center(
-                    child: Icon(
-                      Icons.music_note_rounded,
-                      size: size * 0.34,
-                      color: Colors.white.withValues(alpha: 0.55),
-                    ),
-                  ),
-          ),
-        );
-      },
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(26),
+        gradient: LinearGradient(
+          colors: [colorA, colorB],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+        boxShadow: effects
+            ? [
+                BoxShadow(
+                  color: colorA.withValues(alpha: 0.28),
+                  blurRadius: 30 * _settings.visualIntensity,
+                  spreadRadius: 1,
+                ),
+                BoxShadow(
+                  color: colorB.withValues(alpha: 0.14),
+                  blurRadius: 18,
+                ),
+              ]
+            : const [
+                BoxShadow(
+                  color: Color(0x44000000),
+                  blurRadius: 26,
+                  offset: Offset(0, 14),
+                ),
+              ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(25),
+        child: track?.albumArt != null
+            ? Image.memory(
+                track!.albumArt!,
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+              )
+            : Center(
+                child: Icon(
+                  Icons.music_note_rounded,
+                  size: size * 0.34,
+                  color: Colors.white.withValues(alpha: 0.55),
+                ),
+              ),
+      ),
     );
   }
 
@@ -1758,71 +1809,6 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           fontWeight: FontWeight.w500,
         ),
       ),
-    );
-  }
-
-  Widget _buildProgressBar() {
-    final maxMs = _duration.inMilliseconds <= 0
-        ? 0.0
-        : _duration.inMilliseconds.toDouble();
-    final rawValue = _dragMs ?? _position.inMilliseconds.toDouble();
-    final value = rawValue.clamp(0.0, maxMs <= 0 ? 0.0 : maxMs).toDouble();
-    final canSeek = maxMs > 0;
-    final labelPosition = Duration(milliseconds: value.round());
-
-    return Row(
-      children: [
-        SizedBox(
-          width: 42,
-          child: Text(
-            _formatDuration(labelPosition),
-            style: context.caption.copyWith(
-              fontSize: 11.5,
-              color: Colors.white60,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ),
-        Expanded(
-          child: SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              activeTrackColor: AuroraColors.purple,
-              inactiveTrackColor: Colors.white.withValues(alpha: 0.1),
-              thumbColor: Colors.white,
-              overlayColor: AuroraColors.purple.withValues(alpha: 0.16),
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-              overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
-              trackHeight: 3.5,
-            ),
-            child: Slider(
-              value: value,
-              min: 0,
-              max: canSeek ? maxMs : 1,
-              onChanged: canSeek
-                  ? (next) => setState(() => _dragMs = next)
-                  : null,
-              onChangeEnd: canSeek
-                  ? (next) {
-                      setState(() => _dragMs = null);
-                      _seek(Duration(milliseconds: next.round()));
-                    }
-                  : null,
-            ),
-          ),
-        ),
-        SizedBox(
-          width: 42,
-          child: Text(
-            _formatDuration(_duration),
-            textAlign: TextAlign.right,
-            style: context.caption.copyWith(
-              fontSize: 11.5,
-              color: Colors.white60,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ),
-      ],
     );
   }
 
@@ -2000,6 +1986,107 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ProgressBar extends StatefulWidget {
+  const _ProgressBar({
+    required this.positionListenable,
+    required this.duration,
+    required this.onSeek,
+  });
+
+  final ValueListenable<Duration> positionListenable;
+  final Duration duration;
+  final Future<void> Function(Duration) onSeek;
+
+  @override
+  State<_ProgressBar> createState() => _ProgressBarState();
+}
+
+class _ProgressBarState extends State<_ProgressBar> {
+  double? _dragMs;
+
+  String _format(Duration duration) {
+    final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
+    final hours = duration.inHours;
+    return hours > 0 ? '$hours:$minutes:$seconds' : '$minutes:$seconds';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final maxMs = widget.duration.inMilliseconds <= 0
+        ? 0.0
+        : widget.duration.inMilliseconds.toDouble();
+    final canSeek = maxMs > 0;
+
+    return ValueListenableBuilder<Duration>(
+      valueListenable: widget.positionListenable,
+      builder: (context, position, _) {
+        final rawValue = _dragMs ?? position.inMilliseconds.toDouble();
+        final value =
+            rawValue.clamp(0.0, canSeek ? maxMs : 0.0).toDouble();
+        final labelPosition = Duration(milliseconds: value.round());
+
+        return Row(
+          children: [
+            SizedBox(
+              width: 42,
+              child: Text(
+                _format(labelPosition),
+                style: context.caption.copyWith(
+                  fontSize: 11.5,
+                  color: Colors.white60,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            Expanded(
+              child: SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  activeTrackColor: AuroraColors.purple,
+                  inactiveTrackColor: Colors.white.withValues(alpha: 0.1),
+                  thumbColor: Colors.white,
+                  overlayColor: AuroraColors.purple.withValues(alpha: 0.16),
+                  thumbShape:
+                      const RoundSliderThumbShape(enabledThumbRadius: 6),
+                  overlayShape:
+                      const RoundSliderOverlayShape(overlayRadius: 14),
+                  trackHeight: 3.5,
+                ),
+                child: Slider(
+                  value: value,
+                  min: 0,
+                  max: canSeek ? maxMs : 1,
+                  onChanged: canSeek
+                      ? (next) => setState(() => _dragMs = next)
+                      : null,
+                  onChangeEnd: canSeek
+                      ? (next) {
+                          setState(() => _dragMs = null);
+                          widget.onSeek(Duration(milliseconds: next.round()));
+                        }
+                      : null,
+                ),
+              ),
+            ),
+            SizedBox(
+              width: 42,
+              child: Text(
+                _format(widget.duration),
+                textAlign: TextAlign.right,
+                style: context.caption.copyWith(
+                  fontSize: 11.5,
+                  color: Colors.white60,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

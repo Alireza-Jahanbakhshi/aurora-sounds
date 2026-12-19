@@ -40,6 +40,7 @@ class LyricsPanel extends StatefulWidget {
 
 class _LyricsPanelState extends State<LyricsPanel> {
   final ScrollController _scrollController = ScrollController();
+  final GlobalKey _scrollViewKey = GlobalKey();
   late List<GlobalKey> _lineKeys;
 
   @override
@@ -54,12 +55,15 @@ class _LyricsPanelState extends State<LyricsPanel> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.lyrics != widget.lyrics) {
       _lineKeys = _buildKeys();
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _scrollController.hasClients) {
-          _scrollController.jumpTo(0);
-        }
-      });
-      if (widget.currentIndex >= 0) _scheduleScroll(animate: false);
+      if (widget.currentIndex >= 0) {
+        _scheduleScroll(animate: false);
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _scrollController.hasClients) {
+            _scrollController.jumpTo(0);
+          }
+        });
+      }
     } else if (oldWidget.currentIndex != widget.currentIndex ||
         (!oldWidget.autoScroll && widget.autoScroll)) {
       _scheduleScroll();
@@ -83,15 +87,44 @@ class _LyricsPanelState extends State<LyricsPanel> {
     if (!widget.autoScroll || widget.currentIndex < 0) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (widget.currentIndex >= _lineKeys.length) return;
-      final lineContext = _lineKeys[widget.currentIndex].currentContext;
-      if (lineContext == null) return;
-      Scrollable.ensureVisible(
-        lineContext,
-        alignment: 0.42,
-        duration: animate ? const Duration(milliseconds: 380) : Duration.zero,
-        curve: Curves.easeOutCubic,
-      );
+      final index = widget.currentIndex;
+      if (index < 0 || index >= _lineKeys.length) return;
+      if (!_scrollController.hasClients) return;
+
+      final lineContext = _lineKeys[index].currentContext;
+      final viewContext = _scrollViewKey.currentContext;
+      if (lineContext == null || viewContext == null) return;
+
+      final lineObject = lineContext.findRenderObject();
+      final viewObject = viewContext.findRenderObject();
+      if (lineObject is! RenderBox ||
+          viewObject is! RenderBox ||
+          !lineObject.hasSize ||
+          !viewObject.hasSize) {
+        return;
+      }
+
+      final position = _scrollController.position;
+      final lineTop = lineObject
+          .localToGlobal(Offset.zero, ancestor: viewObject)
+          .dy;
+      final contentCenter = lineTop +
+          _scrollController.offset +
+          lineObject.size.height / 2;
+      final target = (contentCenter - position.viewportDimension * 0.42)
+          .clamp(0.0, position.maxScrollExtent)
+          .toDouble();
+
+      if ((position.pixels - target).abs() < 1) return;
+      if (animate) {
+        _scrollController.animateTo(
+          target,
+          duration: const Duration(milliseconds: 360),
+          curve: Curves.easeOutCubic,
+        );
+      } else {
+        _scrollController.jumpTo(target);
+      }
     });
   }
 
@@ -159,8 +192,10 @@ class _LyricsPanelState extends State<LyricsPanel> {
       padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
       radius: 18,
       height: 236,
-      borderColor: AuroraColors.purple.withValues(alpha: 0.16),
-      backgroundColor: const Color(0x10FFFFFF),
+      blur: 0,
+      borderColor: AuroraColors.purple.withValues(alpha: 0.18),
+      backgroundColor: const Color(0xC0111425),
+      boxShadow: const [],
       child: Column(
         children: [
           SizedBox(
@@ -317,6 +352,7 @@ class _LyricsPanelState extends State<LyricsPanel> {
     return Scrollbar(
       controller: _scrollController,
       child: SingleChildScrollView(
+        key: _scrollViewKey,
         controller: _scrollController,
         padding: const EdgeInsets.fromLTRB(8, 6, 10, 8),
         physics: const BouncingScrollPhysics(),
@@ -340,6 +376,7 @@ class _LyricsPanelState extends State<LyricsPanel> {
     return Scrollbar(
       controller: _scrollController,
       child: SingleChildScrollView(
+        key: _scrollViewKey,
         controller: _scrollController,
         padding: const EdgeInsets.fromLTRB(2, 4, 8, 10),
         physics: const BouncingScrollPhysics(),
@@ -374,12 +411,12 @@ class _LyricsPanelState extends State<LyricsPanel> {
                     ),
                     decoration: BoxDecoration(
                       color: isCurrent
-                          ? AuroraColors.purple.withValues(alpha: 0.16)
+                          ? AuroraColors.purple.withValues(alpha: 0.18)
                           : Colors.transparent,
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
                         color: isCurrent
-                            ? AuroraColors.purple.withValues(alpha: 0.3)
+                            ? AuroraColors.purple.withValues(alpha: 0.32)
                             : Colors.transparent,
                       ),
                     ),
@@ -418,8 +455,9 @@ class _LyricsPanelState extends State<LyricsPanel> {
                                       ? Colors.white38
                                       : Colors.white60),
                             ),
-                            textAlign:
-                                widget.centered ? TextAlign.center : TextAlign.left,
+                            textAlign: widget.centered
+                                ? TextAlign.center
+                                : TextAlign.left,
                             child: Text(line.text),
                           ),
                         ),

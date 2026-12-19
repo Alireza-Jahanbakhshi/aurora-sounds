@@ -33,26 +33,30 @@ class GlassPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final borderRadius = BorderRadius.circular(radius);
+    final panel = Container(
+      width: width,
+      height: height,
+      padding: padding,
+      decoration: BoxDecoration(
+        borderRadius: borderRadius,
+        color: backgroundColor ?? const Color(0x14FFFFFF),
+        border: Border.all(
+          color: borderColor ?? const Color(0x24FFFFFF),
+          width: borderWidth,
+        ),
+        boxShadow: boxShadow ?? AuroraColors.glassShadow,
+      ),
+      child: child,
+    );
+
     return ClipRRect(
       borderRadius: borderRadius,
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-        child: Container(
-          width: width,
-          height: height,
-          padding: padding,
-          decoration: BoxDecoration(
-            borderRadius: borderRadius,
-            color: backgroundColor ?? const Color(0x14FFFFFF),
-            border: Border.all(
-              color: borderColor ?? const Color(0x24FFFFFF),
-              width: borderWidth,
+      child: blur <= 0
+          ? panel
+          : BackdropFilter(
+              filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+              child: panel,
             ),
-            boxShadow: boxShadow ?? AuroraColors.glassShadow,
-          ),
-          child: child,
-        ),
-      ),
     );
   }
 }

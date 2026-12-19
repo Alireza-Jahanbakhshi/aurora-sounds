@@ -1,25 +1,26 @@
 # Aurora Sounds
 
-[![Version](https://img.shields.io/badge/version-1.1.1-7b71ff)](pubspec.yaml)
+[![Version](https://img.shields.io/badge/version-1.1.2-7b71ff)](pubspec.yaml)
 [![Flutter](https://img.shields.io/badge/Flutter-3.38+-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)]()
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 A local music player for Windows with a dark liquid-glass interface. Build your own library from local audio files, edit tags and cover art, follow synced lyrics, and control playback from the keyboard - no account or connection required.
 
-This release fixes Windows startup on systems with an older MSVC runtime, makes tag editing reliable while a track is loaded, rebuilds the player UI, and adds a full lyrics panel with saved options.
+This release fixes tag saving, makes lyrics highlight and scroll correctly during playback, speeds up the player and library loading, and makes keyboard shortcuts reliable across the window.
 
 ![Aurora Sounds](assets/images/banner.png)
 
-## Highlights in 1.1.1
+## Highlights in 1.1.2
 
+- **Tag saving fixed** - updates now merge with existing tags instead of clearing the tag map, writes are verified, read-only files are unlocked automatically, and locked files are retried.
+- **Lyrics follow playback** - the active line is highlighted and the lyrics panel scrolls smoothly to keep it in view.
+- **Faster player** - position updates use a fixed timer, progress and lyrics rebuild independently, the waveform uses a lightweight custom painter, and library scanning runs in parallel worker isolates.
+- **Shortcuts work globally** - playback, seeking, volume, shuffle, repeat, lyrics, metadata editing, search, and file import respond even after clicking controls; shortcuts pause while typing.
 - **Windows startup fixed** - bundles the matching VC++ runtime with the app, so the window opens on systems that only have an older `MSVCP140.dll`.
-- **Tag editing fixed** - releases the audio file before TagLib writes and restores playback afterwards.
-- **Redesigned player UI** - cleaner sidebar, now-playing header, responsive controls, draggable seeking, and subtle aurora lighting.
-- **Lyrics panel** - embedded timed lyrics, `.lrc` sidecar files, click-to-seek, smooth auto-scroll, and inline options.
-- **Lyrics options** - auto-scroll, timestamps, text size, and alignment are saved between sessions.
-- **Metadata editor** - grouped fields, cover preview, file details, validation, `.lrc` import, and in-dialog error reporting.
-- **Keyboard shortcuts** - playback, seeking, volume, lyrics, metadata editing, search, and file import.
+- **Metadata editor** - grouped fields, cover preview, file details, validation, `.lrc` import, and clear in-dialog error messages.
+- **Lyrics options** - auto-scroll, timestamps, text size, alignment, `.lrc` sidecar files, and click-to-seek.
+- **Redesigned player UI** - clean sidebar, now-playing header, responsive controls, and subtle aurora lighting.
 
 ## Features
 

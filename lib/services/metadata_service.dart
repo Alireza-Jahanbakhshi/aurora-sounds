@@ -97,29 +97,66 @@ class MetadataService {
     return parts.length > 1 ? parts.first.trim() : 'Unknown Artist';
   }
 
+  /// Fast parallel scan used when loading or importing a batch of tracks.
+  /// Extended fields (album artist, composer, lyrics language metadata) are
+  /// filled later by [read] when the track is played or edited.
+  static Future<void> readBatch(List<AudioTrack> tracks) async {
+    if (tracks.isEmpty) return;
+    for (final track in tracks) {
+      _applyFallbacks(track);
+    }
+    if (!TagLibFile.isSupported) return;
+
+    try {
+      final results = await TagLibFile.readBatchAsync(
+        tracks.map((track) => nativePath(track.path)).toList(growable: false),
+        readCover: true,
+        audioPropertiesStyle: TagLibAudioPropertiesStyle.fast,
+      );
+
+      final byPath = <String, BatchTagMetadata>{
+        for (final item in results) nativePath(item.path): item,
+      };
+
+      for (final track in tracks) {
+        final item = byPath[nativePath(track.path)];
+        if (item == null || !item.success) continue;
+
+        track.title = _clean(item.title, fallbackTitle(track.name));
+        track.artist = _clean(item.artist, fallbackArtist(track.name));
+        track.album = _clean(item.album, 'Unknown Album');
+        track.genre = item.genre.trim();
+        track.comment = item.comment.trim();
+        track.year = item.year;
+        track.track = item.track;
+        track.lyrics = item.lyrics.trim();
+        track.format = item.format.trim();
+        track.duration = item.duration;
+        track.bitrate = item.bitrate;
+        track.sampleRate = item.sampleRate;
+        track.channels = item.channels;
+
+        final cover = item.coverData;
+        if (cover != null && cover.isNotEmpty) {
+          track.albumArt = cover;
+          track.coverMime = 'image/jpeg';
+        }
+      }
+    } catch (_) {
+      // Keep filename-based fallbacks when batch scanning is unavailable.
+    }
+  }
+
   static Future<void> read(
     AudioTrack track, {
     bool includeCover = true,
   }) async {
-    track.title = fallbackTitle(track.name);
-    track.artist = fallbackArtist(track.name);
-    track.album = 'Unknown Album';
-    track.genre = '';
-    track.albumArtist = '';
-    track.composer = '';
-    track.language = '';
-    track.country = '';
-    track.quality = '';
-    track.lyrics = '';
-    track.comment = '';
-    track.year = 0;
-    track.track = 0;
-    track.format = '';
-    track.bitrate = 0;
-    track.sampleRate = 0;
-    track.channels = 0;
+    _applyFallbacks(track);
 
-    if (!TagLibFile.isSupported) return;
+    if (!TagLibFile.isSupported) {
+      track.detailsLoaded = true;
+      return;
+    }
 
     TagLibFile? file;
     try {
@@ -171,6 +208,7 @@ class MetadataService {
       // Keep filename-based fallbacks when a file cannot be parsed.
     } finally {
       file?.close();
+      track.detailsLoaded = true;
     }
   }
 
@@ -186,63 +224,108 @@ class MetadataService {
       throw MetadataWriteException('The audio file no longer exists on disk.');
     }
 
-    TagLibFile? file;
-    try {
-      file = TagLibFile.open(path);
-    } catch (error) {
-      throw MetadataWriteException(error.toString());
-    }
-    if (file == null) {
-      throw MetadataWriteException(
-        TagLibFile.lastError ??
-            'The file could not be opened. It may be corrupted or locked by another program.',
-      );
-    }
+    String? lastFailure;
 
-    try {
-      file.title = data.title.trim();
-      file.artist = data.artist.trim();
-      file.album = data.album.trim();
-      file.genre = data.genre.trim();
-      file.year = data.year;
-      file.track = data.track;
-      file.comment = data.comment.trim();
+    // Retry a few times: the player may still be releasing the file, or the
+    // file may have the Windows read-only attribute set (common for ripped
+    // tracks). On retries that attribute is cleared before reopening.
+    for (var attempt = 0; attempt < 4; attempt++) {
+      if (attempt > 0) {
+        await _clearReadOnly(path);
+        await Future<void>.delayed(Duration(milliseconds: 180 * attempt));
+      }
 
-      file.setProperties({
-        TagProperties.albumArtist: _values(data.albumArtist),
-        TagProperties.composer: _values(data.composer),
-        TagProperties.lyrics: _values(data.lyrics),
-        'LANGUAGE': _values(data.language),
-        'COUNTRY': _values(data.country),
-        'QUALITY': _values(data.quality),
-      });
-
-      final warnings = <String>[];
-      if (data.coverChanged) {
-        final coverUpdated = file.setCover(
-          data: data.cover,
-          mimeType: data.coverMime.trim().isEmpty
-              ? 'image/jpeg'
-              : data.coverMime.trim(),
-        );
-        if (!coverUpdated) {
-          warnings.add('Cover art could not be updated for this file format.');
+      TagLibFile? file;
+      try {
+        file = TagLibFile.open(path);
+        if (file == null) {
+          lastFailure = TagLibFile.lastError ??
+              'The file could not be opened for editing.';
+          continue;
         }
-      }
 
-      TagLibFile.lastError = null;
-      final saved = file.save();
-      if (!saved) {
-        throw MetadataWriteException(
-          TagLibFile.lastError ??
-              'The file could not be written. It may be read-only or still in use by another program.',
-        );
-      }
+        file.title = data.title.trim();
+        file.artist = data.artist.trim();
+        file.album = data.album.trim();
+        file.genre = data.genre.trim();
+        file.year = data.year;
+        file.track = data.track;
+        file.comment = data.comment.trim();
 
-      return warnings;
-    } finally {
-      file.close();
+        // TagLib's setProperties replaces the complete property map instead of
+        // merging. Start from the current map and update every edited field so
+        // standard tags and unedited custom properties are preserved.
+        final props = <String, List<String>>{
+          for (final entry in file.properties.entries)
+            entry.key: List<String>.from(entry.value),
+        };
+
+        void put(String key, String value) {
+          final text = value.trim();
+          if (text.isEmpty) {
+            props.remove(key);
+          } else {
+            props[key] = [text];
+          }
+        }
+
+        put(TagProperties.title, data.title);
+        put(TagProperties.artist, data.artist);
+        put(TagProperties.album, data.album);
+        put(TagProperties.albumArtist, data.albumArtist);
+        put(TagProperties.genre, data.genre);
+        put(TagProperties.composer, data.composer);
+        put(TagProperties.comment, data.comment);
+        put(TagProperties.lyrics, data.lyrics);
+        put('LANGUAGE', data.language);
+        put('COUNTRY', data.country);
+        put('QUALITY', data.quality);
+        if (data.year > 0) {
+          put(TagProperties.date, '${data.year}');
+          props.remove(TagProperties.year);
+        } else {
+          props.remove(TagProperties.date);
+          props.remove(TagProperties.year);
+        }
+        if (data.track > 0) {
+          put(TagProperties.trackNumber, '${data.track}');
+        } else {
+          props.remove(TagProperties.trackNumber);
+        }
+
+        file.setProperties(props);
+
+        final warnings = <String>[];
+        if (data.coverChanged) {
+          final coverUpdated = file.setCover(
+            data: data.cover,
+            mimeType: data.coverMime.trim().isEmpty
+                ? 'image/jpeg'
+                : data.coverMime.trim(),
+          );
+          if (!coverUpdated) {
+            warnings.add('Cover art could not be updated for this file format.');
+          }
+        }
+
+        TagLibFile.lastError = null;
+        final saved = file.save();
+        if (saved) return warnings;
+
+        lastFailure = TagLibFile.lastError ??
+            'The file could not be written. It may be read-only or in use by another program.';
+      } catch (error) {
+        lastFailure = error.toString();
+      } finally {
+        file?.close();
+      }
     }
+
+    throw MetadataWriteException(
+      'Could not save tags for "${baseName(path.split(Platform.pathSeparator).last)}". '
+      '${lastFailure ?? 'The file may be read-only or in use by another program.'} '
+      'If the track is in a protected folder, move it to a writable folder or run Aurora Sounds as administrator.',
+    );
   }
 
   /// Reads the file back to make sure the tags really landed on disk.
@@ -262,9 +345,31 @@ class MetadataService {
     }
   }
 
-  static List<String> _values(String value) {
-    final text = value.trim();
-    return text.isEmpty ? const [] : [text];
+  static Future<void> _clearReadOnly(String path) async {
+    if (!Platform.isWindows) return;
+    try {
+      await Process.run('attrib', ['-R', path]);
+    } catch (_) {}
+  }
+
+  static void _applyFallbacks(AudioTrack track) {
+    track.title = fallbackTitle(track.name);
+    track.artist = fallbackArtist(track.name);
+    track.album = 'Unknown Album';
+    track.genre = '';
+    track.albumArtist = '';
+    track.composer = '';
+    track.language = '';
+    track.country = '';
+    track.quality = '';
+    track.lyrics = '';
+    track.comment = '';
+    track.year = 0;
+    track.track = 0;
+    track.format = '';
+    track.bitrate = 0;
+    track.sampleRate = 0;
+    track.channels = 0;
   }
 
   static String _property(Map<String, List<String>> props, List<String> keys) {

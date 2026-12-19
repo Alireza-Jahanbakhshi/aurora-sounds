@@ -156,7 +156,12 @@ class _MetadataEditorDialogState extends State<MetadataEditorDialog> {
 
   Future<void> _save() async {
     if (_saving) return;
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      setState(() {
+        _error = 'Please fix the highlighted fields before saving.';
+      });
+      return;
+    }
 
     setState(() {
       _saving = true;
@@ -193,7 +198,10 @@ class _MetadataEditorDialogState extends State<MetadataEditorDialog> {
       final verified =
           await MetadataService.verify(widget.track.path, request);
       if (!verified) {
-        warnings.add('Tags were saved but could not be verified on disk.');
+        throw MetadataWriteException(
+          'The file was written but the new tags could not be verified. '
+          'The file may be read-only, on a network/cloud folder, or protected by another program.',
+        );
       }
       result = MetadataSaveResult(warnings: warnings);
     } catch (error) {

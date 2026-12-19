@@ -37,5 +37,8 @@ class AudioTrack {
 
   Uint8List? albumArt;
 
+  /// Full tag data (extended properties) has been loaded for this track.
+  bool detailsLoaded = false;
+
   bool get hasLyrics => lyrics.trim().isNotEmpty;
 }
