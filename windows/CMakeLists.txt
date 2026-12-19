@@ -87,6 +87,14 @@ if(PLUGIN_BUNDLED_LIBRARIES)
     COMPONENT Runtime)
 endif()
 
+# Bundle the MSVC runtime that matches the compiler used for the Windows
+# plugins. Without these local copies, systems with an older MSVCP140 in
+# System32 can crash while the audio plugin initializes.
+file(GLOB MSVC_RUNTIME_DLLS "${CMAKE_CURRENT_SOURCE_DIR}/runner/runtime/*.dll")
+install(FILES ${MSVC_RUNTIME_DLLS}
+  DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+  COMPONENT Runtime)
+
 # Copy the native assets provided by the build.dart from all packages.
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/windows/")
 install(DIRECTORY "${NATIVE_ASSETS_DIR}"
