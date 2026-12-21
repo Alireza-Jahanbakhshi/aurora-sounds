@@ -1,18 +1,21 @@
 # Aurora Sounds
 
-[![Version](https://img.shields.io/badge/version-1.1.3-7b71ff)](pubspec.yaml)
+[![Version](https://img.shields.io/badge/version-1.1.4-7b71ff)](pubspec.yaml)
 [![Flutter](https://img.shields.io/badge/Flutter-3.38+-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)]()
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 A local music player for Windows with a dark liquid-glass interface. Build your own library from local audio files, edit tags and cover art, follow synced lyrics, and control playback from the keyboard - no account or connection required.
 
-This release adds Explorer integration: right-click an audio file and choose **Play with Aurora Sounds** (or open it with Aurora Sounds) to add the track to your library and start it immediately.
+This release makes opening music from Explorer reuse the running Aurora Sounds window and fixes the built-in update check.
 
 ![Aurora Sounds](assets/images/banner.png)
 
-## Highlights in 1.1.3
+## Highlights in 1.1.4
 
+- **Single running window** - opening a song from Explorer while Aurora Sounds is already open sends the track to that window, brings it to the front, adds the song to the library, and plays it there.
+- **Working update check** - the app now reads the public GitHub release feed, shows the new version when one is available, and reports a clear error if GitHub cannot be reached.
+- **Direct update download** - clicking the update action opens the latest installer download.
 - **Play from Explorer** - launching Aurora Sounds with a file adds that file to the library and plays it right away. The installer registers a right-click **Play with Aurora Sounds** action and an Open With entry for MP3, FLAC, M4A, OGG, Opus, WAV, AIFF, and WMA.
 - **Tag saving fixed** - updates now merge with existing tags instead of clearing the tag map, writes are verified, read-only files are unlocked automatically, and locked files are retried.
 - **Lyrics follow playback** - the active line is highlighted and the lyrics panel scrolls smoothly to keep it in view.
@@ -78,7 +81,7 @@ Settings are stored per user with `shared_preferences`.
 
 ### Updates
 
-Aurora Sounds checks the latest GitHub release three seconds after launch and on demand from the sidebar. When a newer version is available, the sidebar shows a download action that opens the release page.
+Aurora Sounds checks the latest public GitHub release three seconds after launch and on demand from the sidebar. When a newer version is available, the sidebar shows an update action that downloads the latest installer. If the check cannot reach GitHub, the app tells you instead of pretending you are up to date.
 
 ## Screenshots
 

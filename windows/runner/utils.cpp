@@ -41,6 +41,68 @@ std::vector<std::string> GetCommandLineArguments() {
   return command_line_arguments;
 }
 
+namespace {
+
+constexpr wchar_t kInstanceMutexName[] =
+    L"Local\\AuroraSoundsSingleInstance";
+constexpr wchar_t kAuroraWindowClass[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
+constexpr wchar_t kAuroraWindowTitle[] = L"Aurora Sounds";
+constexpr ULONG_PTR kLaunchCopyDataId = 0x41555241;
+
+}  // namespace
+
+bool ForwardToRunningInstance(const std::vector<std::string>& arguments) {
+  // Keep the first instance's mutex alive for the lifetime of the process.
+  static HANDLE instance_mutex = nullptr;
+  if (instance_mutex == nullptr) {
+    instance_mutex = ::CreateMutexW(nullptr, FALSE, kInstanceMutexName);
+    if (instance_mutex == nullptr ||
+        ::GetLastError() != ERROR_ALREADY_EXISTS) {
+      return false;
+    }
+  }
+
+  HWND existing = nullptr;
+  for (int attempt = 0; attempt < 100 && existing == nullptr; ++attempt) {
+    existing = ::FindWindowW(kAuroraWindowClass, kAuroraWindowTitle);
+    if (existing == nullptr) {
+      ::Sleep(50);
+    }
+  }
+  if (existing == nullptr) {
+    return true;
+  }
+
+  std::string payload;
+  for (size_t i = 0; i < arguments.size(); ++i) {
+    if (i > 0) {
+      payload.push_back('\n');
+    }
+    payload += arguments[i];
+  }
+
+  COPYDATASTRUCT data = {};
+  data.dwData = kLaunchCopyDataId;
+  data.cbData = static_cast<DWORD>(payload.size());
+  data.lpData = payload.empty() ? nullptr : &payload[0];
+
+  DWORD_PTR send_result = 0;
+  LRESULT delivered = ::SendMessageTimeoutW(
+      existing, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&data),
+      SMTO_ABORTIFHUNG, 5000, &send_result);
+  if (delivered == 0) {
+    return false;
+  }
+
+  if (::IsIconic(existing)) {
+    ::ShowWindow(existing, SW_RESTORE);
+  } else {
+    ::ShowWindow(existing, SW_SHOW);
+  }
+  ::SetForegroundWindow(existing);
+  return true;
+}
+
 std::string Utf8FromUtf16(const wchar_t* utf16_string) {
   if (utf16_string == nullptr) {
     return std::string();

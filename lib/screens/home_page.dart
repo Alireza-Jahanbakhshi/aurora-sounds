@@ -44,9 +44,16 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
+  static const MethodChannel _launchChannel = MethodChannel(
+    'aurora_sounds/launch',
+  );
+
   final AudioPlayer _player = AudioPlayer();
   final List<AudioTrack> _playlist = [];
   List<AudioTrack> _visible = [];
+
+  final Completer<void> _libraryReady = Completer<void>();
+  Future<void> _launchQueue = Future<void>.value();
 
   AudioTrack? _current;
   Duration _position = Duration.zero;
@@ -109,11 +116,13 @@ class _HomePageState extends State<HomePage> {
     _completeSub = _player.onPlayerComplete.listen((_) => _onTrackComplete());
 
     HardwareKeyboard.instance.addHandler(_handleKeyEvent);
+    _launchChannel.setMethodCallHandler(_handleLaunchCall);
     WidgetsBinding.instance.addPostFrameCallback((_) => _bootstrap());
   }
 
   @override
   void dispose() {
+    _launchChannel.setMethodCallHandler(null);
     HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
     _positionSub?.cancel();
     _durationSub?.cancel();
@@ -129,20 +138,42 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _bootstrap() async {
     final launchPaths = _parseLaunchPaths(widget.launchArgs);
-    await _loadSettings();
-    await _loadPlaylist(autoPlay: launchPaths.isEmpty);
-    if (launchPaths.isNotEmpty) {
-      final played = await _playLaunchPaths(launchPaths);
-      if (!played &&
-          _settings.autoPlay &&
-          _current == null &&
-          _playlist.isNotEmpty) {
-        await _playTrack(_visible.isNotEmpty ? _visible.first : _playlist.first);
+    try {
+      await _loadSettings();
+      await _loadPlaylist(autoPlay: launchPaths.isEmpty);
+      if (launchPaths.isNotEmpty) {
+        final played = await _playLaunchPaths(launchPaths);
+        if (!played &&
+            _settings.autoPlay &&
+            _current == null &&
+            _playlist.isNotEmpty) {
+          await _playTrack(
+            _visible.isNotEmpty ? _visible.first : _playlist.first,
+          );
+        }
       }
+    } finally {
+      if (!_libraryReady.isCompleted) _libraryReady.complete();
     }
     await _maybeShowWelcome();
     await Future<void>.delayed(const Duration(seconds: 3));
     if (mounted) unawaited(_checkForUpdates());
+  }
+
+  Future<void> _handleLaunchCall(MethodCall call) async {
+    if (call.method != 'openFiles') return;
+    final rawArgs = call.arguments;
+    if (rawArgs is! List) return;
+    final args = rawArgs.map((item) => item.toString()).toList();
+    final paths = _parseLaunchPaths(args);
+    if (paths.isEmpty) return;
+
+    _launchQueue = _launchQueue.then((_) async {
+      await _libraryReady.future;
+      if (!mounted) return;
+      await _playLaunchPaths(paths);
+    });
+    await _launchQueue;
   }
 
   List<String> _parseLaunchPaths(List<String> args) {
@@ -919,37 +950,53 @@ class _HomePageState extends State<HomePage> {
     if (_checkingUpdate) return;
     if (mounted) setState(() => _checkingUpdate = true);
 
-    final info = await UpdateChecker.checkForUpdate();
-    if (!mounted) return;
-    setState(() {
-      _checkingUpdate = false;
-      if (info != null) {
-        _updateAvailable = true;
-        _updateInfo = info;
-      }
-    });
+    try {
+      final info = await UpdateChecker.checkForUpdate();
+      if (!mounted) return;
+      setState(() {
+        _checkingUpdate = false;
+        if (info != null) {
+          _updateAvailable = true;
+          _updateInfo = info;
+        }
+      });
 
-    if (info != null) {
-      showToast(
-        context,
-        title: 'Update available',
-        message:
-            'Aurora Sounds v${info['version']} is ready. Open the release page from the sidebar to install it.',
-        seconds: 7,
-      );
-    } else if (manual) {
-      showToast(
-        context,
-        title: 'You are up to date',
-        message: 'Aurora Sounds v${AppInfo.version} is the latest version.',
-        kind: ToastKind.success,
-      );
+      if (info != null) {
+        showToast(
+          context,
+          title: 'Update available',
+          message:
+              'Aurora Sounds v${info['version']} is ready. Open the release page from the sidebar to install it.',
+          seconds: 7,
+        );
+      } else if (manual) {
+        showToast(
+          context,
+          title: 'You are up to date',
+          message: 'Aurora Sounds v${AppInfo.version} is the latest version.',
+          kind: ToastKind.success,
+        );
+      }
+    } on UpdateCheckException catch (error) {
+      if (!mounted) return;
+      setState(() => _checkingUpdate = false);
+      if (manual) {
+        showToast(
+          context,
+          title: 'Update check failed',
+          message: error.message,
+          kind: ToastKind.error,
+        );
+      }
     }
   }
 
   Future<void> _onUpdateTap() async {
     if (_updateAvailable && _updateInfo != null) {
-      final url = _updateInfo!['url'] as String? ?? AppInfo.releasesUrl;
+      final download = _updateInfo!['download_url'] as String?;
+      final url = (download != null && download.isNotEmpty)
+          ? download
+          : (_updateInfo!['url'] as String? ?? AppInfo.releasesUrl);
       await _openUrl(url);
       return;
     }
