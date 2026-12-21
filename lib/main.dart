@@ -8,7 +8,7 @@ import 'app/app_info.dart';
 import 'app/theme.dart';
 import 'screens/home_page.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
 
   if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
@@ -28,11 +28,13 @@ Future<void> main() async {
     DeviceOrientation.landscapeRight,
   ]);
 
-  runApp(const AuroraSoundsApp());
+  runApp(AuroraSoundsApp(launchArgs: args));
 }
 
 class AuroraSoundsApp extends StatelessWidget {
-  const AuroraSoundsApp({super.key});
+  const AuroraSoundsApp({super.key, this.launchArgs = const []});
+
+  final List<String> launchArgs;
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +42,7 @@ class AuroraSoundsApp extends StatelessWidget {
       title: AppInfo.name,
       debugShowCheckedModeBanner: false,
       theme: buildAuroraTheme(),
-      home: const HomePage(),
+      home: HomePage(launchArgs: launchArgs),
     );
   }
 }

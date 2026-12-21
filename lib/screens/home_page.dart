@@ -35,7 +35,9 @@ class _PendingPlayback {
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  const HomePage({super.key, this.launchArgs = const []});
+
+  final List<String> launchArgs;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -126,11 +128,137 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _bootstrap() async {
+    final launchPaths = _parseLaunchPaths(widget.launchArgs);
     await _loadSettings();
-    await _loadPlaylist();
+    await _loadPlaylist(autoPlay: launchPaths.isEmpty);
+    if (launchPaths.isNotEmpty) {
+      final played = await _playLaunchPaths(launchPaths);
+      if (!played &&
+          _settings.autoPlay &&
+          _current == null &&
+          _playlist.isNotEmpty) {
+        await _playTrack(_visible.isNotEmpty ? _visible.first : _playlist.first);
+      }
+    }
     await _maybeShowWelcome();
     await Future<void>.delayed(const Duration(seconds: 3));
     if (mounted) unawaited(_checkForUpdates());
+  }
+
+  List<String> _parseLaunchPaths(List<String> args) {
+    final paths = <String>[];
+    for (final raw in args) {
+      var value = raw.trim();
+      if (value.isEmpty || value.startsWith('--')) continue;
+      if (value.length >= 2 &&
+          ((value.startsWith('"') && value.endsWith('"')) ||
+              (value.startsWith("'") && value.endsWith("'")))) {
+        value = value.substring(1, value.length - 1).trim();
+      }
+      if (value.startsWith('file:')) {
+        try {
+          value = Uri.parse(value).toFilePath();
+        } catch (_) {
+          continue;
+        }
+      }
+      final native = MetadataService.nativePath(value);
+      if (native.isEmpty) continue;
+      if (File(native).existsSync() || Directory(native).existsSync()) {
+        if (!paths.any((p) => p.toLowerCase() == native.toLowerCase())) {
+          paths.add(native);
+        }
+      }
+    }
+    return paths;
+  }
+
+  Future<bool> _playLaunchPaths(List<String> rawPaths) async {
+    try {
+      final files = await _collectAudioFiles(rawPaths);
+      if (files.isEmpty) return false;
+
+      if (mounted) setState(() => _loading = true);
+      final newTracks = <AudioTrack>[];
+      for (final path in files) {
+        final lower = path.toLowerCase();
+        if (_playlist.any((track) => track.path.toLowerCase() == lower)) {
+          continue;
+        }
+        final file = File(path);
+        if (!await file.exists()) continue;
+        final stat = await file.stat();
+        newTracks.add(
+          AudioTrack(
+            path: path,
+            name: path.split(Platform.pathSeparator).last,
+            size: stat.size,
+            dateAdded: DateTime.now(),
+          ),
+        );
+      }
+
+      await MetadataService.readBatch(newTracks);
+      if (!mounted) return false;
+
+      if (newTracks.isNotEmpty) {
+        setState(() {
+          _playlist.addAll(newTracks);
+          _loading = false;
+        });
+        _applyFilterAndSort();
+        await _savePlaylist();
+      } else {
+        setState(() => _loading = false);
+      }
+
+      final requested = <String>[];
+      for (final raw in rawPaths) {
+        final native = MetadataService.nativePath(File(raw).absolute.path);
+        if (files.any((file) => file.toLowerCase() == native.toLowerCase())) {
+          requested.add(native.toLowerCase());
+        }
+      }
+      final targetLower = requested.isNotEmpty
+          ? requested.first
+          : files.first.toLowerCase();
+      final target = _playlist.firstWhere(
+        (track) => track.path.toLowerCase() == targetLower,
+        orElse: () => _playlist.last,
+      );
+      await _playTrack(target);
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      if (mounted && _loading) setState(() => _loading = false);
+    }
+  }
+
+  Future<List<String>> _collectAudioFiles(List<String> rawPaths) async {
+    final files = <String>[];
+    final seen = <String>{};
+    for (final raw in rawPaths) {
+      final native = MetadataService.nativePath(File(raw).absolute.path);
+      final type = await FileSystemEntity.type(native);
+      if (type == FileSystemEntityType.directory) {
+        try {
+          await for (final entity in Directory(native).list(
+            recursive: true,
+            followLinks: false,
+          )) {
+            if (entity is File && MetadataService.isAudioFile(entity.path)) {
+              final lower = entity.path.toLowerCase();
+              if (seen.add(lower)) files.add(entity.path);
+            }
+          }
+        } catch (_) {}
+      } else if (type == FileSystemEntityType.file &&
+          MetadataService.isAudioFile(native)) {
+        if (seen.add(native.toLowerCase())) files.add(native);
+      }
+    }
+    return files;
   }
 
   Future<void> _loadSettings() async {
@@ -176,7 +304,7 @@ class _HomePageState extends State<HomePage> {
     } catch (_) {}
   }
 
-  Future<void> _loadPlaylist() async {
+  Future<void> _loadPlaylist({bool autoPlay = true}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getStringList('aurora_playlist') ?? const [];
@@ -213,7 +341,10 @@ class _HomePageState extends State<HomePage> {
 
       if (!mounted) return;
       _applyFilterAndSort();
-      if (_settings.autoPlay && _current == null && _playlist.isNotEmpty) {
+      if (autoPlay &&
+          _settings.autoPlay &&
+          _current == null &&
+          _playlist.isNotEmpty) {
         final first = _visible.isNotEmpty ? _visible.first : _playlist.first;
         await _playTrack(first);
       }
@@ -258,26 +389,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _addPaths(List<String> rawPaths) async {
     if (rawPaths.isEmpty) return;
 
-    final files = <String>[];
-    for (final raw in rawPaths) {
-      final native = MetadataService.nativePath(File(raw).absolute.path);
-      final type = await FileSystemEntity.type(native);
-      if (type == FileSystemEntityType.directory) {
-        try {
-          await for (final entity in Directory(native).list(
-            recursive: true,
-            followLinks: false,
-          )) {
-            if (entity is File && MetadataService.isAudioFile(entity.path)) {
-              files.add(entity.path);
-            }
-          }
-        } catch (_) {}
-      } else if (type == FileSystemEntityType.file &&
-          MetadataService.isAudioFile(native)) {
-        files.add(native);
-      }
-    }
+    final files = await _collectAudioFiles(rawPaths);
 
     if (files.isEmpty) {
       if (mounted) {

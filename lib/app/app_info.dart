@@ -1,6 +1,6 @@
 class AppInfo {
   static const String name = 'Aurora Sounds';
-  static const String version = '1.1.2';
+  static const String version = '1.1.3';
   static const String repoOwner = 'Alireza-Jahanbakhshi';
   static const String repoName = 'aurora-sounds';
 

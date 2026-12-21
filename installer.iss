@@ -5,7 +5,7 @@
 ;   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
 
 #define MyAppName "Aurora Sounds"
-#define MyAppVersion "1.1.2"
+#define MyAppVersion "1.1.3"
 #define MyAppPublisher "Alireza Jahanbakhshi"
 #define MyAppURL "https://github.com/Alireza-Jahanbakhshi/aurora-sounds"
 #define MyAppExeName "aurora_sounds.exe"
@@ -61,6 +61,61 @@ Source: "{#MyReleaseDir}\data\*"; DestDir: "{app}\data"; Flags: ignoreversion re
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+
+[Registry]
+; Register "Open with" and a right-click Play verb for the current user.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\aurora_sounds.exe"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\aurora_sounds.exe"; ValueType: string; ValueName: "Path"; ValueData: "{app}"
+Root: HKCU; Subkey: "Software\Classes\Applications\aurora_sounds.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "{#MyAppName}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\aurora_sounds.exe\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKCU; Subkey: "Software\Classes\Applications\aurora_sounds.exe\shell\open"; ValueType: string; ValueName: ""; ValueData: "Open with {#MyAppName}"
+Root: HKCU; Subkey: "Software\Classes\Applications\aurora_sounds.exe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\aurora_sounds.exe\shell\play"; ValueType: string; ValueName: ""; ValueData: "Play with {#MyAppName}"
+Root: HKCU; Subkey: "Software\Classes\Applications\aurora_sounds.exe\shell\play\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" --play ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\aurora_sounds.exe\SupportedTypes"; ValueType: string; ValueName: ".mp3"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\aurora_sounds.exe\SupportedTypes"; ValueType: string; ValueName: ".flac"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\aurora_sounds.exe\SupportedTypes"; ValueType: string; ValueName: ".m4a"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\aurora_sounds.exe\SupportedTypes"; ValueType: string; ValueName: ".mp4"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\aurora_sounds.exe\SupportedTypes"; ValueType: string; ValueName: ".ogg"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\aurora_sounds.exe\SupportedTypes"; ValueType: string; ValueName: ".oga"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\aurora_sounds.exe\SupportedTypes"; ValueType: string; ValueName: ".opus"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\aurora_sounds.exe\SupportedTypes"; ValueType: string; ValueName: ".wav"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\aurora_sounds.exe\SupportedTypes"; ValueType: string; ValueName: ".aif"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\aurora_sounds.exe\SupportedTypes"; ValueType: string; ValueName: ".aiff"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\aurora_sounds.exe\SupportedTypes"; ValueType: string; ValueName: ".wma"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mp3\shell\AuroraSoundsPlay"; ValueType: string; ValueName: ""; ValueData: "Play with {#MyAppName}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mp3\shell\AuroraSoundsPlay"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mp3\shell\AuroraSoundsPlay\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" --play ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.flac\shell\AuroraSoundsPlay"; ValueType: string; ValueName: ""; ValueData: "Play with {#MyAppName}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.flac\shell\AuroraSoundsPlay"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.flac\shell\AuroraSoundsPlay\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" --play ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m4a\shell\AuroraSoundsPlay"; ValueType: string; ValueName: ""; ValueData: "Play with {#MyAppName}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m4a\shell\AuroraSoundsPlay"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m4a\shell\AuroraSoundsPlay\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" --play ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mp4\shell\AuroraSoundsPlay"; ValueType: string; ValueName: ""; ValueData: "Play with {#MyAppName}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mp4\shell\AuroraSoundsPlay"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mp4\shell\AuroraSoundsPlay\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" --play ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ogg\shell\AuroraSoundsPlay"; ValueType: string; ValueName: ""; ValueData: "Play with {#MyAppName}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ogg\shell\AuroraSoundsPlay"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ogg\shell\AuroraSoundsPlay\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" --play ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.oga\shell\AuroraSoundsPlay"; ValueType: string; ValueName: ""; ValueData: "Play with {#MyAppName}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.oga\shell\AuroraSoundsPlay"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.oga\shell\AuroraSoundsPlay\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" --play ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.opus\shell\AuroraSoundsPlay"; ValueType: string; ValueName: ""; ValueData: "Play with {#MyAppName}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.opus\shell\AuroraSoundsPlay"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.opus\shell\AuroraSoundsPlay\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" --play ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.wav\shell\AuroraSoundsPlay"; ValueType: string; ValueName: ""; ValueData: "Play with {#MyAppName}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.wav\shell\AuroraSoundsPlay"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.wav\shell\AuroraSoundsPlay\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" --play ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.aif\shell\AuroraSoundsPlay"; ValueType: string; ValueName: ""; ValueData: "Play with {#MyAppName}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.aif\shell\AuroraSoundsPlay"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.aif\shell\AuroraSoundsPlay\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" --play ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.aiff\shell\AuroraSoundsPlay"; ValueType: string; ValueName: ""; ValueData: "Play with {#MyAppName}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.aiff\shell\AuroraSoundsPlay"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.aiff\shell\AuroraSoundsPlay\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" --play ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.wma\shell\AuroraSoundsPlay"; ValueType: string; ValueName: ""; ValueData: "Play with {#MyAppName}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.wma\shell\AuroraSoundsPlay"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.wma\shell\AuroraSoundsPlay\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" --play ""%1"""
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent

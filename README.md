@@ -1,18 +1,19 @@
 # Aurora Sounds
 
-[![Version](https://img.shields.io/badge/version-1.1.2-7b71ff)](pubspec.yaml)
+[![Version](https://img.shields.io/badge/version-1.1.3-7b71ff)](pubspec.yaml)
 [![Flutter](https://img.shields.io/badge/Flutter-3.38+-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)]()
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 A local music player for Windows with a dark liquid-glass interface. Build your own library from local audio files, edit tags and cover art, follow synced lyrics, and control playback from the keyboard - no account or connection required.
 
-This release fixes tag saving, makes lyrics highlight and scroll correctly during playback, speeds up the player and library loading, and makes keyboard shortcuts reliable across the window.
+This release adds Explorer integration: right-click an audio file and choose **Play with Aurora Sounds** (or open it with Aurora Sounds) to add the track to your library and start it immediately.
 
 ![Aurora Sounds](assets/images/banner.png)
 
-## Highlights in 1.1.2
+## Highlights in 1.1.3
 
+- **Play from Explorer** - launching Aurora Sounds with a file adds that file to the library and plays it right away. The installer registers a right-click **Play with Aurora Sounds** action and an Open With entry for MP3, FLAC, M4A, OGG, Opus, WAV, AIFF, and WMA.
 - **Tag saving fixed** - updates now merge with existing tags instead of clearing the tag map, writes are verified, read-only files are unlocked automatically, and locked files are retried.
 - **Lyrics follow playback** - the active line is highlighted and the lyrics panel scrolls smoothly to keep it in view.
 - **Faster player** - position updates use a fixed timer, progress and lyrics rebuild independently, the waveform uses a lightweight custom painter, and library scanning runs in parallel worker isolates.
@@ -27,6 +28,7 @@ This release fixes tag saving, makes lyrics highlight and scroll correctly durin
 ### Library
 
 - Add files with the file picker, drag and drop, or by dropping a folder. Folders are scanned recursively.
+- Right-click an audio file in Explorer and choose **Play with Aurora Sounds** to add it and play it immediately.
 - Restores tracks on launch with tags, artwork, and duration.
 - Search across title, artist, album, genre, and lyrics.
 - Sort by title, artist, album, genre, date added, or file size, ascending or descending.
